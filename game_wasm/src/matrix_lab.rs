@@ -1,5 +1,50 @@
 pub const EPS: f64 = 1e-6;
 
+fn rref(rows: &mut [Vec<f64>], pivot_limit: usize) -> Vec<usize> {
+    let row_count = rows.len();
+    if row_count == 0 {
+        return Vec::new();
+    }
+    let col_count = rows[0].len();
+    let limit = pivot_limit.min(col_count);
+    let mut pivots = Vec::new();
+    let mut pivot_row = 0;
+    for col in 0..limit {
+        if pivot_row >= row_count {
+            break;
+        }
+        let mut best = pivot_row;
+        for r in pivot_row + 1..row_count {
+            if rows[r][col].abs() > rows[best][col].abs() {
+                best = r;
+            }
+        }
+        if rows[best][col].abs() <= EPS {
+            continue;
+        }
+        rows.swap(pivot_row, best);
+        let pivot = rows[pivot_row][col];
+        for value in rows[pivot_row].iter_mut() {
+            *value /= pivot;
+        }
+        for r in 0..row_count {
+            if r == pivot_row {
+                continue;
+            }
+            let factor = rows[r][col];
+            if factor.abs() <= EPS {
+                continue;
+            }
+            for c in 0..col_count {
+                rows[r][c] -= factor * rows[pivot_row][c];
+            }
+        }
+        pivots.push(col);
+        pivot_row += 1;
+    }
+    pivots
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Matrix {
     pub rows: usize,
@@ -160,18 +205,61 @@ impl Matrix {
         Some(Matrix::new(n, n, inv_data))
     }
     pub fn rank_and_nullity(&self) -> (usize, usize) {
-        todo!("Tentukan rank dan dimensi kernel.")
+        let mut rows: Vec<Vec<f64>> = (0..self.rows)
+            .map(|r| (0..self.cols).map(|c| self.get(r, c)).collect())
+            .collect();
+        let pivots = rref(&mut rows, self.cols);
+        let rank = pivots.len();
+        (rank, self.cols - rank)
     }
 }
 
-pub fn solve_spl_non_homogen(_a: &Matrix, _b: &[f64]) -> NonHomogenSolution {
-    todo!("Bedakan solusi unik, tak hingga, dan sistem tidak konsisten.")
+pub fn solve_spl_non_homogen(a: &Matrix, b: &[f64]) -> NonHomogenSolution {
+    if b.len() != a.rows {
+        return NonHomogenSolution::Inconsistent;
+    }
+    let mut rows: Vec<Vec<f64>> = (0..a.rows)
+        .map(|r| {
+            let mut row: Vec<f64> = (0..a.cols).map(|c| a.get(r, c)).collect();
+            row.push(b[r]);
+            row
+        })
+        .collect();
+    let pivots = rref(&mut rows, a.cols + 1);
+    if pivots.last() == Some(&a.cols) {
+        return NonHomogenSolution::Inconsistent;
+    }
+    if pivots.len() < a.cols {
+        return NonHomogenSolution::Infinite;
+    }
+    let mut x = vec![0.0; a.cols];
+    for (r, &col) in pivots.iter().enumerate() {
+        x[col] = rows[r][a.cols];
+    }
+    NonHomogenSolution::Unique(x)
 }
-pub fn solve_spl_homogen(_a: &Matrix) -> HomogenSolution {
-    todo!("Jika ada variabel bebas, kembalikan satu vektor kernel bukan nol.")
+pub fn solve_spl_homogen(a: &Matrix) -> HomogenSolution {
+    let mut rows: Vec<Vec<f64>> = (0..a.rows)
+        .map(|r| (0..a.cols).map(|c| a.get(r, c)).collect())
+        .collect();
+    let pivots = rref(&mut rows, a.cols);
+    if pivots.len() == a.cols {
+        return HomogenSolution::TrivialOnly;
+    }
+    let free = (0..a.cols).find(|c| !pivots.contains(c)).unwrap_or(0);
+    let mut v = vec![0.0; a.cols];
+    v[free] = 1.0;
+    for (r, &col) in pivots.iter().enumerate() {
+        v[col] = -rows[r][free];
+    }
+    HomogenSolution::NonTrivial(v)
 }
-pub fn cross_product_3d(_a: [f64; 3], _b: [f64; 3]) -> [f64; 3] {
-    todo!("Hitung hasil kali silang dengan kaidah tangan kanan.")
+pub fn cross_product_3d(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
+    [
+        a[1] * b[2] - a[2] * b[1],
+        a[2] * b[0] - a[0] * b[2],
+        a[0] * b[1] - a[1] * b[0],
+    ]
 }
 
 #[cfg(test)]
